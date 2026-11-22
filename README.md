@@ -99,7 +99,7 @@ Tests sin usar Supabase: SQL real en PGlite, servicios con repositorios simulado
 ## Pendiente antes de producción
 
 - Aplicar migraciones primero en staging real y verificar Prisma/PostgreSQL, conexión SSL, backups y pool.
-- Confirmar con notebook las 14 categorías de `config/categorias.json`, moneda original, zona de origen, empate temporal, precisión y ventanas. Son un catálogo **provisional**, no extraído de un archivo de entrenamiento ausente.
+- Las 14 categorías de `config/categorias.json` son las etiquetas españolas del modelo; los códigos ingleses se aceptan por compatibilidad y se normalizan. El historial consulta ambos idiomas sin reescribir datos existentes. Confirmar con notebook moneda original, zona de origen, empate temporal, precisión y ventanas.
 - Acordar `docs/api.md` con Python, activar una versión e integrar el endpoint real.
 - Configurar CORS exacto, HTTPS y secretos aleatorios. El rate limiter es por IP en memoria (120/min; login/registro 10/min): en varias réplicas usar almacenamiento compartido y configurar proxy de confianza con el despliegue, sin confiar indiscriminadamente en `X-Forwarded-For`.
 - Ajustar política de retención de auditoría/importaciones a la operación.

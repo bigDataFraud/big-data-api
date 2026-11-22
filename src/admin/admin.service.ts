@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { PrismaService } from '../../shared/prisma/prisma.service';
 import type { Actor } from '../auth/auth';
 import type {
+  createClientSchema,
   PageQuery,
   ruleSchema,
   userUpdateSchema,
@@ -57,6 +58,32 @@ export class AdminService {
       this.db.cliente.count({ where }),
     ]);
     return { items, total, page: q.page, limit: q.limit };
+  }
+  async createClient(actor: Actor, body: z.infer<typeof createClientSchema>) {
+    return this.db.$transaction(async (tx) => {
+      const client = await tx.cliente.create({
+        data: {
+          ...body,
+          fechaNacimiento: new Date(`${body.fechaNacimiento}T00:00:00.000Z`),
+        },
+        select: {
+          id: true,
+          nombre: true,
+          apellido: true,
+          lat: true,
+          long: true,
+        },
+      });
+      await tx.auditoria.create({
+        data: {
+          actorId: actor.id,
+          accion: 'cliente.creacion',
+          elemento: client.id,
+          detalles: {},
+        },
+      });
+      return client;
+    });
   }
   async updateUser(
     actor: Actor,

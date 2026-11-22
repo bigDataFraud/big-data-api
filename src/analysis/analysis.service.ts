@@ -6,6 +6,7 @@ import { HistoryService } from './history.service';
 import { InferenceClient, IntegrationError } from './inference.client';
 import { automaticResult, evaluateRules } from './rules';
 import { colombia } from '../common/time';
+import { categoriaSchema } from '../common/schemas';
 
 @Injectable()
 export class AnalysisService {
@@ -89,7 +90,7 @@ export class AnalysisService {
         transaccion_id: id,
         monto: Number(transaction.monto),
         fecha_hora: colombia(transaction.fechaHora),
-        categoria: transaction.categoria,
+        categoria: categoriaSchema.parse(transaction.categoria),
         cliente_lat: transaction.cliente.lat,
         cliente_long: transaction.cliente.long,
         comercio_lat: transaction.comercio.lat,

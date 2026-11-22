@@ -14,6 +14,16 @@ import { Prisma } from '../../generated/prisma/client';
 import { shiftDays } from '../commands/historical';
 
 describe('Reglas de negocio y Colombia', () => {
+  it('acepta solo los cinco canales manuales y conserva compatibilidad sin canal', () => {
+    const body = { comercioId: '00000000-0000-4000-8000-000000000001', monto: 1 };
+    for (const canal of ['fisico', 'tarjeta', 'en_linea', 'punto_de_venta', 'otro']) {
+      expect(manualSchema.parse({ ...body, canal }).canal).toBe(canal);
+    }
+    expect(manualSchema.parse(body).canal).toBeUndefined();
+    for (const canal of ['inventado', '', null, 1]) {
+      expect(manualSchema.safeParse({ ...body, canal }).success).toBe(false);
+    }
+  });
   it.each([0, -1, 500000000.01, Infinity, NaN, 1.001])(
     'rechaza monto %s',
     (monto) => {

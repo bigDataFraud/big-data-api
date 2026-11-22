@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../shared/prisma/prisma.service';
+import { categoryAliases } from '../common/categories';
 
 export interface HistoryFeatures {
   monto_promedio_30d: number;
@@ -35,7 +36,7 @@ export class HistoryService {
           _avg: { monto: true },
         }),
         this.db.transaccion.aggregate({
-          where: { ...where, categoria: t.categoria },
+          where: { ...where, categoria: { in: categoryAliases(t.categoria) } },
           _avg: { monto: true },
           _count: true,
         }),

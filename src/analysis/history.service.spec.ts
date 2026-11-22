@@ -62,7 +62,7 @@ describe('HistoryService', () => {
       clienteId: 'c',
       id: { not: 'TX-1' },
       fechaHora: { lt: t.fechaHora },
-      categoria: 'home',
+      categoria: { in: ['hogar', 'home'] },
     });
     expect(findFirst.mock.calls[0][0].where.fechaHora).toEqual({
       lt: t.fechaHora,
@@ -82,5 +82,17 @@ describe('HistoryService', () => {
     expect(aggregate.mock.calls[1][0].where.fechaHora).toEqual({
       lt: t.fechaHora,
     });
+  });
+  it('consulta el historial español e inglés incluso al analizar una categoría española', async () => {
+    const { service, aggregate } = fake(50, 40, 2, null);
+    const value = await service.features({
+      ...t,
+      categoria: 'compras en línea',
+    });
+    expect(aggregate.mock.calls[1][0].where.categoria).toEqual({
+      in: ['compras en línea', 'shopping_net'],
+    });
+    expect(value.monto_promedio_categoria).toBe(40);
+    expect(value.primera_vez_categoria).toBe(false);
   });
 });

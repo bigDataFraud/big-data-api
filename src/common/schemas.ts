@@ -1,10 +1,29 @@
 import { z } from 'zod';
 import categories from '../../config/categorias.json';
+import { categoryCode, normalizeCategory } from './categories';
 import { dayRange } from './time';
 
 export const categorias = categories;
+export const createClientSchema = z.strictObject({
+  nombre: z.string().trim().min(1).max(120),
+  apellido: z.string().trim().min(1).max(120),
+  genero: z.enum(['M', 'F']),
+  ocupacion: z.string().trim().min(1).max(200),
+  fechaNacimiento: z.iso
+    .date()
+    .refine(
+      (value) =>
+        value <= new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10),
+      'La fecha de nacimiento no puede ser futura',
+    ),
+  ciudad: z.string().trim().min(1).max(120),
+  estado: z.string().trim().min(1).max(120),
+  lat: z.number().finite().min(-90).max(90),
+  long: z.number().finite().min(-180).max(180),
+});
 export const categoriaSchema = z
   .string()
+  .transform(normalizeCategory)
   .refine((v) => categories.includes(v), 'Categoría no permitida');
 export const montoSchema = z
   .number()
@@ -22,9 +41,17 @@ export const credentialsSchema = z.strictObject({
     .transform((v) => v.toLowerCase()),
   password: z.string().min(12).max(128),
 });
+export const canalSchema = z.enum([
+  'fisico',
+  'tarjeta',
+  'en_linea',
+  'punto_de_venta',
+  'otro',
+]);
 export const manualSchema = z.strictObject({
   comercioId: z.uuid(),
   monto: montoSchema,
+  canal: canalSchema.optional(),
 });
 export const paginationSchema = z
   .strictObject({
@@ -80,9 +107,10 @@ export const closeSchema = z.strictObject({
   comentario: z.string().trim().min(1).max(2000),
 });
 export function canal(categoria: string) {
-  return categoria.endsWith('_net')
+  const code = categoryCode(categoria);
+  return code.endsWith('_net')
     ? 'en_linea'
-    : categoria.endsWith('_pos')
+    : code.endsWith('_pos')
       ? 'punto_de_venta'
       : 'otro';
 }

@@ -2,6 +2,7 @@ import type { OpenAPIObject, SchemaObject } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
   closeSchema,
+  createClientSchema,
   credentialsSchema,
   manualSchema,
   modelSchema,
@@ -52,7 +53,12 @@ export function enrichOpenApi(doc: OpenAPIObject) {
     Merchant: schema({
       id: str,
       nombre: str,
-      categoria: str,
+      categoria: {
+        ...str,
+        example: 'compras en línea',
+        description:
+          'Etiqueta española del modelo; comercios legados pueden conservar códigos ingleses equivalentes.',
+      },
       lat: { type: 'number' },
       long: { type: 'number' },
     }),
@@ -98,8 +104,16 @@ export function enrichOpenApi(doc: OpenAPIObject) {
         description: 'Decimal COP serializado como string, dos decimales',
       },
       fechaHora: date,
-      categoria: str,
-      canal: { ...str, enum: ['en_linea', 'punto_de_venta', 'otro'] },
+      categoria: {
+        ...str,
+        example: 'compras en línea',
+        description:
+          'Nuevas transacciones normalizadas a español; el histórico puede conservar códigos ingleses.',
+      },
+      canal: {
+        ...str,
+        enum: ['fisico', 'tarjeta', 'en_linea', 'punto_de_venta', 'otro'],
+      },
       origen: str,
       estadoAnalisis: { ...str, enum: ['pendiente', 'analizada', 'error'] },
       errorAnalisis: nullableString,
@@ -342,9 +356,17 @@ export function enrichOpenApi(doc: OpenAPIObject) {
     [
       '/admin/clientes',
       'get',
-      'ADMINISTRADOR: clientes sintéticos disponibles para asociación',
+      'ADMINISTRADOR: clientes disponibles para asociación',
       200,
       'ClientPage',
+    ],
+    [
+      '/admin/clientes',
+      'post',
+      'ADMINISTRADOR: crear cliente sin asociarlo a un usuario',
+      201,
+      'Client',
+      createClientSchema,
     ],
     [
       '/admin/usuarios/{id}',

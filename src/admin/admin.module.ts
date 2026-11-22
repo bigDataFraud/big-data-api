@@ -17,6 +17,7 @@ import { PrismaModule } from '../../shared/prisma/prisma.module';
 import { Roles } from '../auth/auth';
 import type { Actor } from '../auth/auth';
 import {
+  createClientSchema,
   modelSchema,
   paginationSchema,
   ruleSchema,
@@ -37,6 +38,12 @@ export class AdminController {
   }
   @Get('clientes') clients(@Query({ schema: paginationSchema }) q: PageQuery) {
     return this.service.clients(q);
+  }
+  @Post('clientes') createClient(
+    @CurrentUser() a: Actor,
+    @Body({ schema: createClientSchema }) b: z.infer<typeof createClientSchema>,
+  ) {
+    return this.service.createClient(a, b);
   }
   @Patch('usuarios/:id') user(
     @CurrentUser() a: Actor,

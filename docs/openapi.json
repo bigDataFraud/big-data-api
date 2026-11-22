@@ -419,6 +419,16 @@
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "maximum": 500000000
+                  },
+                  "canal": {
+                    "type": "string",
+                    "enum": [
+                      "fisico",
+                      "tarjeta",
+                      "en_linea",
+                      "punto_de_venta",
+                      "otro"
+                    ]
                   }
                 },
                 "required": [
@@ -2665,7 +2675,184 @@
         "tags": [
           "Administración"
         ],
-        "summary": "ADMINISTRADOR: clientes sintéticos disponibles para asociación"
+        "summary": "ADMINISTRADOR: clientes disponibles para asociación"
+      },
+      "post": {
+        "operationId": "AdminController_createClient",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "nombre": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "apellido": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "genero": {
+                    "type": "string",
+                    "enum": [
+                      "M",
+                      "F"
+                    ]
+                  },
+                  "ocupacion": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "fechaNacimiento": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "ciudad": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "estado": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "long": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  }
+                },
+                "required": [
+                  "nombre",
+                  "apellido",
+                  "genero",
+                  "ocupacion",
+                  "fechaNacimiento",
+                  "ciudad",
+                  "estado",
+                  "lat",
+                  "long"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Éxito",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Client"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "JWT ausente, inválido o expirado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol no autorizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No encontrado o no pertenece al cliente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicto o estado no permite acción",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Archivo mayor a 5 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Administración"
+        ],
+        "summary": "ADMINISTRADOR: crear cliente sin asociarlo a un usuario"
       }
     },
     "/admin/usuarios/{id}": {
@@ -4300,7 +4487,9 @@
             "type": "string"
           },
           "categoria": {
-            "type": "string"
+            "type": "string",
+            "example": "compras en línea",
+            "description": "Etiqueta española del modelo; comercios legados pueden conservar códigos ingleses equivalentes."
           },
           "lat": {
             "type": "number"
@@ -4438,11 +4627,15 @@
             "example": "2026-11-21T10:30:00.000-05:00"
           },
           "categoria": {
-            "type": "string"
+            "type": "string",
+            "example": "compras en línea",
+            "description": "Nuevas transacciones normalizadas a español; el histórico puede conservar códigos ingleses."
           },
           "canal": {
             "type": "string",
             "enum": [
+              "fisico",
+              "tarjeta",
               "en_linea",
               "punto_de_venta",
               "otro"

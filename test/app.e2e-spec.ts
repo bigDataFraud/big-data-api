@@ -8,6 +8,7 @@ import { configureApp } from '../src/configure-app';
 import { randomUUID } from 'node:crypto';
 import type { Usuario } from '../generated/prisma/client';
 import { TokenService } from '@nestjs/authentication';
+import { createClientSchema } from '../src/common/schemas';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -47,6 +48,15 @@ describe('AppController (e2e)', () => {
       count: jest.fn().mockResolvedValue(0),
     },
     auditoria: { create: jest.fn() },
+    cliente: {
+      create: jest.fn().mockImplementation(({ data }) => ({
+        id: randomUUID(),
+        nombre: data.nombre,
+        apellido: data.apellido,
+        lat: data.lat,
+        long: data.long,
+      })),
+    },
     caso: {
       findUnique: jest
         .fn()
@@ -165,6 +175,78 @@ describe('AppController (e2e)', () => {
       .send({ monto: 0, comercioId: randomUUID() })
       .expect(400);
   });
+  it('crear cliente exige administrador, valida datos y devuelve solo campos públicos', async () => {
+    const body = {
+      nombre: ' Ana ',
+      apellido: 'Ejemplo',
+      genero: 'F',
+      ocupacion: 'Docente',
+      fechaNacimiento: '1990-05-20',
+      ciudad: 'Bogotá',
+      estado: 'Bogotá D.C.',
+      lat: 4.711,
+      long: -74.0721,
+    };
+    const auth = { Authorization: `Bearer ${token}` };
+    await request(app.getHttpServer())
+      .post('/admin/clientes')
+      .send(body)
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/admin/clientes')
+      .set(auth)
+      .send(body)
+      .expect(403);
+    const user = [...users.values()][0];
+    user.rol = 'ADMINISTRADOR';
+    try {
+      for (const invalid of [
+        { ...body, lat: 91 },
+        { ...body, nombre: ' ' },
+        { ...body, fechaNacimiento: '2025-02-30' },
+        { ...body, fechaNacimiento: '2999-01-01' },
+        { ...body, datasetKey: 'injected' },
+        { ...body, genero: null },
+      ]) {
+        await request(app.getHttpServer())
+          .post('/admin/clientes')
+          .set(auth)
+          .send(invalid)
+          .expect(400);
+      }
+      expect(db.cliente.create).not.toHaveBeenCalled();
+      const response = await request(app.getHttpServer())
+        .post('/admin/clientes')
+        .set(auth)
+        .send(body)
+        .expect(201);
+      expect(response.body).toEqual({
+        id: expect.any(String),
+        nombre: 'Ana',
+        apellido: 'Ejemplo',
+        lat: body.lat,
+        long: body.long,
+      });
+      expect(db.cliente.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            ...createClientSchema.parse(body),
+            fechaNacimiento: new Date('1990-05-20T00:00:00Z'),
+          },
+        }),
+      );
+      expect(db.auditoria.create).toHaveBeenCalledWith({
+        data: {
+          actorId: user.id,
+          accion: 'cliente.creacion',
+          elemento: response.body.id,
+          detalles: {},
+        },
+      });
+    } finally {
+      user.rol = 'USUARIO_FINAL';
+    }
+  });
   it('roles se recargan desde BD, no desde claims; solo operador cierra casos', async () => {
     const user = [...users.values()][0];
     user.rol = 'ADMINISTRADOR';
@@ -247,7 +329,9 @@ describe('AppController (e2e)', () => {
           .set('Authorization', `Bearer ${token}`)
           .send({ resolucion: 'Falso positivo', comentario: 'Revisado' });
       const results = await Promise.all([close(), close()]);
-      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([200, 409]);
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        200, 409,
+      ]);
       expect(cases.get(id)).toMatchObject({
         estado: 'Cerrado',
         operadorId: operator.id,

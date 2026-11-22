@@ -157,20 +157,20 @@ Usar `items[].id` como valor del selector del formulario.
 
 ### POST /transacciones — U — 202
 
-**Un solo contrato**: body exacto `comercioId` UUID y `monto` number COP. Backend deriva cliente de la sesión, categoría del comercio, canal del sufijo, fecha/hora del servidor, origen `manual`, ID de secuencia y análisis pendiente.
+**Un solo contrato**: body `comercioId` UUID, `monto` number COP y `canal` opcional (`fisico`, `tarjeta`, `en_linea`, `punto_de_venta`, `otro`). El canal elegido se guarda independientemente de la categoría. Si no se envía, se deriva de la categoría (en español o código inglés). Backend deriva cliente de la sesión, categoría del comercio normalizada a español, fecha/hora del servidor, origen `manual`, ID de secuencia y análisis pendiente. No admite otros campos.
 
 ```http
 POST /transacciones
 Authorization: Bearer <accessToken>
 Content-Type: application/json
 
-{"comercioId":"c48c3fb7-e66e-4bd0-9249-533dd4831a85","monto":245.80}
+{"comercioId":"c48c3fb7-e66e-4bd0-9249-533dd4831a85","monto":245.80,"canal":"en_linea"}
 ```
 ```json
 {
   "id":"TX-0000001","clienteId":"3b5026c2-eb74-40be-8792-a0f7b159f651",
   "comercioId":"c48c3fb7-e66e-4bd0-9249-533dd4831a85","monto":"245.80",
-  "fechaHora":"2026-11-21T10:30:00.000-05:00","categoria":"shopping_net",
+  "fechaHora":"2026-11-21T10:30:00.000-05:00","categoria":"compras en línea",
   "canal":"en_linea","origen":"manual","estadoAnalisis":"pendiente",
   "errorAnalisis":null,"importacionId":null,"filaImportacion":null,
   "prediccion":null,"caso":null,
@@ -254,7 +254,7 @@ cliente_id,comercio_id,fecha_hora,monto,categoria
 3b5026c2-eb74-40be-8792-a0f7b159f651,c48c3fb7-e66e-4bd0-9249-533dd4831a85,2020-11-21T11:30:00,15.20,shopping_net
 ```
 
-Todas las filas deben pertenecer al cliente de la sesión; no admite importar para otro cliente, aun si existe. Comercio existente y su categoría deben coincidir exactamente. Monto sin separador de miles, hasta dos decimales. Fecha ISO con segundos, offset opcional: sin offset se interpreta **Colombia**. Rechaza inválidas/futuras; los ejemplos usan fechas pasadas para ser copiables.
+Todas las filas deben pertenecer al cliente de la sesión; no admite importar para otro cliente, aun si existe. Comercio existente y su categoría deben coincidir tras normalizar al español: `shopping_net` y `compras en línea` son equivalentes. Se guardan las categorías nuevas en español. Monto sin separador de miles, hasta dos decimales. Fecha ISO con segundos, offset opcional: sin offset se interpreta **Colombia**. Rechaza inválidas/futuras; los ejemplos usan fechas pasadas para ser copiables.
 
 Petición: `POST /transacciones/importaciones` con Bearer y `FormData`:
 
@@ -373,13 +373,38 @@ Todas usan Bearer. Ninguna acepta cambiar contraseñas por HTTP. Usuarios nuevos
 
 ### Usuarios y asociación
 
+Los clientes pueden crearse individualmente o proceder del histórico del dataset. Crear uno no crea ni asocia una cuenta de usuario.
+
 | Método/ruta | Query/body exacto y ejemplo | Éxito/ejemplo |
 |---|---|---|
 | GET `/admin/usuarios` | `page,limit,buscar` por correo. Ej.: `/admin/usuarios?page=1&limit=20&buscar=persona` | 200 `{"items":[{"id":"bde20662-deb5-43fd-852f-1db6a814c5e1","email":"persona@example.com","rol":"USUARIO_FINAL","activo":true,"clienteId":null,"creadoEn":"2026-11-21T10:00:00.000-05:00"}],"total":1,"page":1,"limit":20}` |
-| GET `/admin/clientes` | `page,limit,buscar` por nombre; solo lectura de sintéticos. Ej.: `/admin/clientes?page=1&limit=20` | 200 `{"items":[{"id":"3b5026c2-eb74-40be-8792-a0f7b159f651","nombre":"Sintético","apellido":"Ejemplo","lat":36.08,"long":-81.18}],"total":1,"page":1,"limit":20}` |
 | PATCH `/admin/usuarios/:id` | Al menos uno: `rol` enum U/O/A completo, `activo` boolean, `clienteId` UUID o null. Ej.: `/admin/usuarios/bde20662-deb5-43fd-852f-1db6a814c5e1`, `{"rol":"USUARIO_FINAL","clienteId":"3b5026c2-eb74-40be-8792-a0f7b159f651"}` | 200 `{"id":"bde20662-deb5-43fd-852f-1db6a814c5e1","email":"persona@example.com","rol":"USUARIO_FINAL","activo":true,"clienteId":"3b5026c2-eb74-40be-8792-a0f7b159f651"}` |
 
 404 usuario desconocido, 400 cliente inexistente/asociar a rol distinto de U/autodegradar o autodesactivar administrador, 409 cliente ya asociado (uno a uno). Al pasar a O/A el backend elimina la asociación. UI debe confirmar el cambio de rol; actualizar perfil tras cambios.
+
+#### Crear cliente — POST `/admin/clientes` — A — 201
+
+Body obligatorio exacto:
+
+```json
+{
+  "nombre": "Ana",
+  "apellido": "Ejemplo",
+  "genero": "F",
+  "ocupacion": "Docente",
+  "fechaNacimiento": "1990-05-20",
+  "ciudad": "Bogotá",
+  "estado": "Bogotá D.C.",
+  "lat": 4.711,
+  "long": -74.0721
+}
+```
+
+Textos recortados y no vacíos: nombre/apellido/ciudad/estado máximo 120 caracteres, ocupación 200. `genero`: M/F. Fecha real `YYYY-MM-DD`, no futura en Colombia. Coordenadas number finito: lat [-90,90], long [-180,180]. No admite campos adicionales, null, IDs ni metadatos internos. 400 si los datos son inválidos, 401 sin sesión y 403 si no es administrador.
+
+Devuelve `{"id":"UUID","nombre":"Ana","apellido":"Ejemplo","lat":4.711,"long":-74.0721}`. Creación y auditoría son atómicas; no se copian datos personales a la auditoría. No deduplica por nombre: personas distintas pueden compartirlo.
+
+`GET /admin/clientes?page=1&limit=20&buscar=Ana` lista clientes existentes con `{"items":[{"id":"UUID","nombre":"Ana","apellido":"Ejemplo","lat":4.711,"long":-74.0721}],"total":1,"page":1,"limit":20}`. Usa el ID creado en `PATCH /admin/usuarios/:id` con `{"clienteId":"UUID"}` para asociarlo a un usuario final.
 
 ### Reglas, umbral y modelo
 
@@ -441,7 +466,7 @@ URL completa de `ML_PREDICT_URL`, POST JSON, sin JWT del usuario ni datos person
 ```json
 {
   "transaccion_id":"TX-0083726","monto":245.80,"fecha_hora":"2026-11-21T10:30:00.000-05:00",
-  "categoria":"shopping_net","cliente_lat":36.08,"cliente_long":-81.18,
+  "categoria":"compras en línea","cliente_lat":36.08,"cliente_long":-81.18,
   "comercio_lat":36.01,"comercio_long":-82.05,"monto_promedio_30d":62.40,
   "monto_promedio_categoria":15.20,"primera_vez_categoria":false,"segundos_desde_ultima":540
 }
@@ -459,7 +484,25 @@ Reglas activas se evalúan **antes** de Python. Resultado = Sospechosa si `score
 
 ### Supuestos sin notebook: paridad de entrenamiento pendiente
 
-- Catálogo provisional de 14 etiquetas en `config/categorias.json`: `entertainment, food_dining, gas_transport, grocery_net, grocery_pos, health_fitness, home, kids_pets, misc_net, misc_pos, personal_care, shopping_net, shopping_pos, travel`. Confirmarlo con dataset antes de producción; no hubo archivo de donde extraerlo.
+- Catálogo de 14 etiquetas españolas en `config/categorias.json`, compatible con el servicio Python. Nuevas transacciones manuales, CSV, histórico e inferencia normalizan al español. Los registros existentes no se reescriben y pueden conservar códigos ingleses; las consultas de historial por categoría incluyen ambos idiomas.
+
+| Categoría oficial | Código inglés aceptado por compatibilidad |
+|---|---|
+| entretenimiento | `entertainment` |
+| alimentación y restaurantes | `food_dining` |
+| gasolina y transporte | `gas_transport` |
+| compras de supermercado en línea | `grocery_net` |
+| compras en supermercado | `grocery_pos` |
+| salud y bienestar | `health_fitness` |
+| hogar | `home` |
+| niños y mascotas | `kids_pets` |
+| compras diversas en línea | `misc_net` |
+| compras diversas en establecimientos | `misc_pos` |
+| cuidado personal | `personal_care` |
+| compras en línea | `shopping_net` |
+| compras en establecimientos | `shopping_pos` |
+| viajes | `travel` |
+
 - Todos los montos se consideran COP, sin conversión. Las coordenadas de clientes sintéticos son sus **únicos datos personales/de perfil usados en inferencia**; no nombre, edad, ocupación, género ni tarjeta.
 - Historial del mismo cliente, con cualquier origen/estado (incluido histórico sin predicción), excluyendo ID propio y **todas** las transacciones con fecha ≥ fecha evaluada. Empates no son «anteriores», aunque se importen antes.
 - Ventana 30d `[t−30×86400 segundos,t)`, no mes calendario; media Decimal en PostgreSQL, convertida a number sin redondeo adicional para Python.

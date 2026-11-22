@@ -90,6 +90,7 @@ describe('Atomicidad y concurrencia del análisis', () => {
       service.analyze('TX-0000001'),
     ]);
     expect(predict).toHaveBeenCalledTimes(1);
+    expect(predict.mock.calls[0][0].categoria).toBe('hogar');
     expect(prediction).toHaveBeenCalledTimes(1);
     expect(caso).toHaveBeenCalledTimes(1);
     expect(prediction.mock.calls[0][0].data).toMatchObject({

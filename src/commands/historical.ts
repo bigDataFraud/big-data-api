@@ -6,6 +6,7 @@ import { PrismaService } from '../../shared/prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { canal, categoriaSchema, montoSchema } from '../common/schemas';
 import { colombia, parseDate } from '../common/time';
+import { categoryCode } from '../common/categories';
 
 const numeric = z.string().transform(Number).pipe(z.number().finite());
 const rowSchema = z.object({
@@ -101,7 +102,7 @@ async function main() {
         .update(
           JSON.stringify([
             row.merchant,
-            row.category,
+            categoryCode(row.category),
             row.merch_lat,
             row.merch_long,
           ]),

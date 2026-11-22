@@ -92,7 +92,7 @@ Representa el movimiento financiero, **no** la predicción ni la revisión human
 | `monto` | `monto` | Decimal(15,2) | Importe COP, >0 y ≤500.000.000. Entrada manual/CSV validada y persistida como Decimal. No hay conversión de moneda implícita. |
 | `fechaHora` | `fecha_hora` | Timestamptz; `now()` | Instante de compra. Manual: servidor. CSV: fecha validada, sin offset interpretada como Colombia. Histórico: fecha original interpretada y desplazada en días. No es la fecha de inferencia. |
 | `categoria` | `categoria` | String | Copia de la categoría aplicable al movimiento. Manual: del comercio; CSV: validada contra comercio y catálogo; histórico: `category`. Se utiliza en historial e inferencia. |
-| `canal` | `canal` | `CanalTransaccion` | Derivado por backend: sufijo `_net` → `en_linea`, `_pos` → `punto_de_venta`, resto → `otro`. |
+| `canal` | `canal` | `CanalTransaccion` | Manual: elegido entre `fisico`, `tarjeta`, `en_linea`, `punto_de_venta`, `otro`. CSV/dataset o manual sin canal: sufijo `_net` → `en_linea`, `_pos` → `punto_de_venta`, resto → `otro`. |
 | `origen` | `origen` | `OrigenTransaccion` | Procedencia: `manual`, `csv`, `dataset` o valor legado `generador`. No lo elige el usuario en el body manual. |
 | `estadoAnalisis` | `estado_analisis` | `EstadoAnalisis`; `pendiente` | Estado del procesamiento: `pendiente`, `analizada` o `error`. Lo cambia el backend; no es el resultado automático ni la resolución del operador. |
 | `etiquetaDataset` | `etiqueta_dataset` | Boolean? | Etiqueta original `is_fraud`: el importador convierte 0/1 a false/true. Solo referencia interna del dataset, **nunca una resolución operativa**. En compras de app normalmente es `null`; no se envía a Python ni al frontend. |

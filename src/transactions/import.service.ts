@@ -82,7 +82,12 @@ export class ImportService {
       where: { id: { in: merchantIds } },
       select: { id: true, categoria: true },
     });
-    const map = new Map(merchants.map((m) => [m.id, m.categoria]));
+    const map = new Map(
+      merchants.map((m) => {
+        const category = categoriaSchema.safeParse(m.categoria);
+        return [m.id, category.success ? category.data : undefined];
+      }),
+    );
     const errors: { fila: number; campo: string; motivo: string }[] = [];
     const valid: {
       fila: number;

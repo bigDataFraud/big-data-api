@@ -8,7 +8,8 @@ import { PrismaService } from '../../shared/prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import type { Actor } from '../auth/auth';
 import { canal, categoriaSchema } from '../common/schemas';
-import type { PageQuery } from '../common/schemas';
+import type { PageQuery, manualSchema } from '../common/schemas';
+import type { z } from 'zod';
 import { dayRange } from '../common/time';
 
 export const transactionInclude = {
@@ -30,13 +31,14 @@ export function ownerWhere(actor: Actor) {
 @Injectable()
 export class TransactionsService {
   constructor(private readonly db: PrismaService) {}
-  async create(actor: Actor, body: { monto: number; comercioId: string }) {
+  async create(actor: Actor, body: z.infer<typeof manualSchema>) {
     const clienteId = requireClient(actor);
     const comercio = await this.db.comercio.findUnique({
       where: { id: body.comercioId },
     });
     if (!comercio) throw new NotFoundException('Comercio no encontrado');
-    if (!categoriaSchema.safeParse(comercio.categoria).success)
+    const category = categoriaSchema.safeParse(comercio.categoria);
+    if (!category.success)
       throw new BadRequestException('Categoría del comercio no permitida');
     return this.db.$transaction(async (tx) => {
       // Lock association against concurrent administrative reassignment.
@@ -54,8 +56,8 @@ export class TransactionsService {
           comercioId: comercio.id,
           monto: new Prisma.Decimal(body.monto),
           fechaHora: new Date(),
-          categoria: comercio.categoria,
-          canal: canal(comercio.categoria),
+          categoria: category.data,
+          canal: body.canal ?? canal(category.data),
           origen: 'manual',
           actorId: actor.id,
         },

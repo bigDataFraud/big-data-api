@@ -1,5 +1,16 @@
 [
-  "entertainment", "food_dining", "gas_transport", "grocery_net",
-  "grocery_pos", "health_fitness", "home", "kids_pets", "misc_net",
-  "misc_pos", "personal_care", "shopping_net", "shopping_pos", "travel"
+  "entretenimiento",
+  "alimentación y restaurantes",
+  "gasolina y transporte",
+  "compras de supermercado en línea",
+  "compras en supermercado",
+  "salud y bienestar",
+  "hogar",
+  "niños y mascotas",
+  "compras diversas en línea",
+  "compras diversas en establecimientos",
+  "cuidado personal",
+  "compras en línea",
+  "compras en establecimientos",
+  "viajes"
 ]

@@ -18,6 +18,8 @@ enum Genero {
 }
 
 enum CanalTransaccion {
+  fisico
+  tarjeta
   en_linea
   punto_de_venta
   otro
