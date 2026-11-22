@@ -1,0 +1,201 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Genero {
+  M
+  F
+}
+
+enum CanalTransaccion {
+  en_linea
+  punto_de_venta
+  otro
+}
+
+enum OrigenTransaccion {
+  dataset
+  manual
+  csv
+  generador
+}
+
+enum EstadoAnalisis {
+  pendiente
+  analizada
+  error
+}
+
+model Cliente {
+  id              String   @id @default(uuid()) @db.Uuid
+  authUserId      String?  @unique @map("auth_user_id") @db.Uuid
+  nombre          String
+  apellido        String
+  genero          Genero
+  ocupacion       String
+  fechaNacimiento DateTime @map("fecha_nacimiento") @db.Date
+  ciudad          String
+  estado          String
+  lat             Float
+  long            Float
+  datasetKey      String? @unique @map("dataset_key")
+  leaseToken      String? @map("lease_token")
+  leaseUntil      DateTime? @map("lease_until") @db.Timestamptz(3)
+  usuario         Usuario?
+
+  transacciones Transaccion[]
+
+  @@map("clientes")
+}
+
+model Comercio {
+  id        String @id @default(uuid()) @db.Uuid
+  nombre    String
+  categoria String
+  lat       Float
+  long      Float
+  datasetKey String? @unique @map("dataset_key")
+
+  transacciones Transaccion[]
+
+  @@map("comercios")
+}
+
+model Transaccion {
+  id               String             @id @default(dbgenerated("next_transaccion_id()"))
+  clienteId        String             @map("cliente_id") @db.Uuid
+  comercioId       String             @map("comercio_id") @db.Uuid
+  monto            Decimal            @db.Decimal(15, 2)
+  fechaHora        DateTime           @default(now()) @map("fecha_hora") @db.Timestamptz(3)
+  categoria        String
+  canal            CanalTransaccion
+  origen           OrigenTransaccion
+  estadoAnalisis   EstadoAnalisis     @default(pendiente) @map("estado_analisis")
+  etiquetaDataset  Boolean?           @map("etiqueta_dataset")
+  idOrigen         String?            @map("id_origen")
+  solicitarAnalisis Boolean @default(true) @map("solicitar_analisis")
+  intentoToken     String? @map("intento_token")
+  errorAnalisis    String? @map("error_analisis")
+  actorId          String? @map("actor_id")
+  importacionId    String? @map("importacion_id") @db.Uuid
+  filaImportacion  Int? @map("fila_importacion")
+
+  cliente    Cliente     @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  comercio   Comercio    @relation(fields: [comercioId], references: [id], onDelete: Restrict)
+  prediccion Prediccion?
+  caso       Caso?
+  importacion Importacion? @relation(fields: [importacionId], references: [id])
+
+  @@unique([origen, idOrigen])
+  @@index([clienteId, fechaHora])
+  @@index([clienteId, categoria, fechaHora])
+  @@index([estadoAnalisis, solicitarAnalisis, fechaHora])
+  @@map("transacciones")
+}
+
+model Prediccion {
+  transaccionId String   @id @map("transaccion_id")
+  puntajeRiesgo Float    @map("puntaje_riesgo")
+  versionModelo String   @map("version_modelo")
+  peticionModelo Json    @map("peticion_modelo")
+  fechaAnalisis DateTime @default(now()) @map("fecha_analisis") @db.Timestamptz(3)
+  resultado     String @default("Sin alerta")
+  umbralAplicado Float @default(0.5) @map("umbral_aplicado")
+  reglasActivadas Json @default("[]") @map("reglas_activadas")
+
+  transaccion Transaccion @relation(fields: [transaccionId], references: [id], onDelete: Restrict)
+
+  @@map("predicciones")
+}
+
+enum Rol {
+  USUARIO_FINAL
+  OPERADOR
+  ADMINISTRADOR
+}
+
+model Usuario {
+  id String @id @default(uuid()) @db.Uuid
+  email String @unique
+  passwordHash String @map("password_hash")
+  rol Rol @default(USUARIO_FINAL)
+  activo Boolean @default(true)
+  clienteId String? @unique @map("cliente_id") @db.Uuid
+  cliente Cliente? @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+  creadoEn DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  @@map("usuarios")
+}
+
+model Regla {
+  id String @id @default(uuid()) @db.Uuid
+  nombre String
+  tipo String
+  parametros Json
+  severidad String
+  activa Boolean @default(false)
+  @@map("reglas")
+}
+
+model Configuracion {
+  id Int @id @default(1)
+  umbral Float @default(0.5)
+  @@map("configuracion")
+}
+
+model VersionModelo {
+  version String @id
+  activa Boolean @default(false)
+  creadoEn DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  @@map("versiones_modelo")
+}
+
+model Caso {
+  id String @id @default(uuid()) @db.Uuid
+  transaccionId String @unique @map("transaccion_id")
+  transaccion Transaccion @relation(fields: [transaccionId], references: [id], onDelete: Restrict)
+  estado String @default("Abierto")
+  resolucion String?
+  comentario String?
+  operadorId String? @map("operador_id")
+  revisadoEn DateTime? @map("revisado_en") @db.Timestamptz(3)
+  creadoEn DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  @@index([estado])
+  @@map("casos")
+}
+
+model Auditoria {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String @map("actor_id")
+  accion String
+  elemento String
+  detalles Json @default("{}")
+  fecha DateTime @default(now()) @db.Timestamptz(3)
+  @@index([fecha])
+  @@map("auditoria")
+}
+
+model Importacion {
+  id String @id @default(uuid()) @db.Uuid
+  actorId String @map("actor_id")
+  tipo String @default("app")
+  estado String @default("pendiente")
+  total Int
+  procesadas Int @default(0)
+  rechazadas Int @default(0)
+  errores Json @default("[]")
+  archivoHash String? @unique @map("archivo_hash")
+  desplazamientoDias Int? @map("desplazamiento_dias")
+  creadoEn DateTime @default(now()) @map("creado_en") @db.Timestamptz(3)
+  transacciones Transaccion[]
+  @@map("importaciones")
+}
