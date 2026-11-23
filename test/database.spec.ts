@@ -29,6 +29,12 @@ describe('Migraciones en PostgreSQL aislado (PGlite)', () => {
         'utf8',
       ),
     );
+    await db.exec(
+      readFileSync(
+        'prisma/migrations/20261122010000_critical_rule_decisions/migration.sql',
+        'utf8',
+      ),
+    );
   }, 30000);
   afterAll(async () => {
     await db.close();
@@ -82,7 +88,9 @@ describe('Migraciones en PostgreSQL aislado (PGlite)', () => {
     const close = `UPDATE casos SET estado='Cerrado', resolucion='Falso positivo',
       comentario='revisado', operador_id='operador', revisado_en=now() WHERE transaccion_id='TX-0000042' AND estado='Abierto' RETURNING id`;
     const results = await Promise.all([db.query(close), db.query(close)]);
-    expect(results.map((r) => r.rows.length).sort((a, b) => a - b)).toEqual([0, 1]);
+    expect(results.map((r) => r.rows.length).sort((a, b) => a - b)).toEqual([
+      0, 1,
+    ]);
     await expect(
       db.exec(
         "UPDATE casos SET estado='Abierto' WHERE transaccion_id='TX-0000042'",
@@ -137,5 +145,102 @@ describe('Migraciones en PostgreSQL aislado (PGlite)', () => {
       await db.query(`SELECT id FROM transacciones WHERE fecha_hora < '2026-11-21T23:59:59-05:00'
       AND id <> 'TX-0000042'`);
     expect(ties.rows).toHaveLength(0);
+  });
+  it('preserva las predicciones existentes como decisiones del modelo', async () => {
+    const result = await db.query(
+      "SELECT origen_decision,puntaje_riesgo,version_modelo,umbral_aplicado FROM predicciones WHERE transaccion_id='TX-0000042'",
+    );
+    expect(result.rows[0]).toMatchObject({
+      origen_decision: 'modelo',
+      puntaje_riesgo: 0.9,
+      version_modelo: 'legacy',
+      umbral_aplicado: 0.5,
+    });
+  });
+  it('permite decisión crítica sin datos de IA y rechaza combinaciones engañosas', async () => {
+    const t = (await db.query<{ id: string }>(insert)).rows[0].id;
+    await db.query(
+      `INSERT INTO predicciones(transaccion_id,origen_decision,resultado,puntaje_riesgo,version_modelo,peticion_modelo,umbral_aplicado,reglas_activadas)
+       VALUES ($1,'reglas','Sospechosa',NULL,NULL,NULL,NULL,'[{"severidad":"critica"}]')`,
+      [t],
+    );
+    const decision = (
+      await db.query('SELECT * FROM predicciones WHERE transaccion_id=$1', [t])
+    ).rows[0];
+    expect(decision).toMatchObject({
+      origen_decision: 'reglas',
+      resultado: 'Sospechosa',
+      puntaje_riesgo: null,
+      version_modelo: null,
+      peticion_modelo: null,
+      umbral_aplicado: null,
+    });
+    for (const change of [
+      'puntaje_riesgo=1',
+      "version_modelo='inventada'",
+      "resultado='Sin alerta'",
+      "reglas_activadas='[]'",
+      "origen_decision='modelo'",
+      "origen_decision='otro'",
+    ]) {
+      await expect(
+        db.query(`UPDATE predicciones SET ${change} WHERE transaccion_id=$1`, [
+          t,
+        ]),
+      ).rejects.toThrow();
+    }
+    await expect(
+      db.query(
+        `INSERT INTO predicciones(transaccion_id,origen_decision,resultado,puntaje_riesgo,version_modelo,peticion_modelo,umbral_aplicado,reglas_activadas)
+       VALUES ($1,'reglas','Sospechosa',NULL,NULL,NULL,NULL,'[{"severidad":"critica"}]')`,
+        [t],
+      ),
+    ).rejects.toThrow();
+  });
+  it('revierte la decisión por reglas junto con estado y caso ante un fallo parcial', async () => {
+    const t = (await db.query<{ id: string }>(insert)).rows[0].id;
+    await db.exec('BEGIN');
+    try {
+      await db.query(
+        "UPDATE transacciones SET estado_analisis='analizada' WHERE id=$1",
+        [t],
+      );
+      await db.query(
+        `INSERT INTO predicciones(transaccion_id,origen_decision,resultado,puntaje_riesgo,version_modelo,peticion_modelo,umbral_aplicado,reglas_activadas)
+         VALUES ($1,'reglas','Sospechosa',NULL,NULL,NULL,NULL,'[{"severidad":"critica"}]')`,
+        [t],
+      );
+      await db.query('INSERT INTO casos(id,transaccion_id) VALUES ($1,$2)', [
+        randomUUID(),
+        t,
+      ]);
+      // A failure after creating the case must not leave a partial decision.
+      await expect(
+        db.query(
+          'INSERT INTO auditoria(id,actor_id,accion,elemento) VALUES ($1,NULL,$2,$3)',
+          [randomUUID(), 'transaccion.analisis', t],
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await db.exec('ROLLBACK');
+    }
+    expect(
+      (
+        await db.query(
+          'SELECT estado_analisis FROM transacciones WHERE id=$1',
+          [t],
+        )
+      ).rows[0],
+    ).toEqual({ estado_analisis: 'pendiente' });
+    expect(
+      (
+        await db.query('SELECT * FROM predicciones WHERE transaccion_id=$1', [
+          t,
+        ])
+      ).rows,
+    ).toHaveLength(0);
+    expect(
+      (await db.query('SELECT * FROM casos WHERE transaccion_id=$1', [t])).rows,
+    ).toHaveLength(0);
   });
 });

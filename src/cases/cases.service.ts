@@ -26,7 +26,11 @@ export class CasesService {
           transaccion: { include: { prediccion: true, comercio: true } },
         },
         orderBy: [
-          { transaccion: { prediccion: { puntajeRiesgo: 'desc' } } },
+          {
+            transaccion: {
+              prediccion: { puntajeRiesgo: { sort: 'desc', nulls: 'first' } },
+            },
+          },
           { id: 'asc' },
         ],
         skip: (q.page - 1) * q.limit,

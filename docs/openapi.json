@@ -4505,13 +4505,23 @@
           "transaccionId": {
             "type": "string"
           },
+          "origenDecision": {
+            "type": "string",
+            "enum": [
+              "modelo",
+              "reglas"
+            ]
+          },
           "puntajeRiesgo": {
             "type": "number",
             "minimum": 0,
-            "maximum": 1
+            "maximum": 1,
+            "nullable": true,
+            "description": "Null cuando una regla crítica decide sin consultar IA."
           },
           "versionModelo": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "resultado": {
             "type": "string",
@@ -4521,7 +4531,8 @@
             ]
           },
           "umbralAplicado": {
-            "type": "number"
+            "type": "number",
+            "nullable": true
           },
           "fechaAnalisis": {
             "type": "string",

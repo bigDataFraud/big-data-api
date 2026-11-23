@@ -124,17 +124,19 @@ Relaciones:
 
 ## 4. Prediccion → tabla `predicciones`
 
-Existe **solo tras una inferencia exitosa y válida**. Sus campos explican la decisión de ese momento, sin depender de cambios posteriores del catálogo.
+La migración `20261122010000_critical_rule_decisions` amplía esta entidad para representar decisiones por IA o por reglas. Añade `origenDecision` (`origen_decision`, String, default `modelo`). Los registros existentes conservan su información y quedan con origen `modelo`. Una regla crítica activada confirma `Sospechosa` y abre caso sin consultar Python ni exigir versión activa. En ese origen `reglas`, `puntajeRiesgo`, `versionModelo`, `peticionModelo` y `umbralAplicado` son nullable y se guardan en SQL NULL, sin datos de IA inventados. `reglasActivadas` conserva el snapshot que explica la decisión. Un CHECK exige origen válido y coherencia: decisiones de modelo con los cuatro campos presentes; decisiones de reglas sospechosas, con esos campos nulos y al menos una crítica en el snapshot. La relación pública se sigue llamando `prediccion` y los filtros/métricas por resultado incluyen ambos orígenes.
+
+Existe **solo tras un análisis exitoso**, por inferencia válida o por regla crítica. Sus campos explican la decisión de ese momento, sin depender de cambios posteriores del catálogo.
 
 | Campo Prisma | Columna PostgreSQL | Tipo / defecto | Propósito y quién lo asigna |
 |---|---|---|---|
 | `transaccionId` | `transaccion_id` | String, PK y FK | Identifica el movimiento analizado. Ser PK garantiza como máximo una predicción por transacción. |
-| `puntajeRiesgo` | `puntaje_riesgo` | Float | Puntaje numérico finito [0,1] devuelto por Python y validado por Nest. No se inventa un puntaje si falla Python. |
-| `versionModelo` | `version_modelo` | String | Versión **devuelta efectivamente por Python**, que debe coincidir con la versión esperada capturada para ese intento. No es una FK a la configuración activa actual. |
-| `peticionModelo` | `peticion_modelo` | Json | Objeto exacto de petición: ID, monto, fecha, categoría, coordenadas y variables de historial. Lo construye el backend y lo guarda al confirmar el éxito. No incluye nombre ni tarjeta; es interno y se excluye de respuestas públicas. |
+| `puntajeRiesgo` | `puntaje_riesgo` | Float? | Puntaje numérico finito [0,1] devuelto por Python. Null en decisiones por reglas. |
+| `versionModelo` | `version_modelo` | String? | Versión devuelta por Python, coincidente con la esperada. Null en decisiones por reglas. No es FK a la configuración activa actual. |
+| `peticionModelo` | `peticion_modelo` | Json? | Objeto exacto enviado a Python, interno y excluido de respuestas públicas. SQL NULL si decidió una regla crítica y no hubo petición. |
 | `fechaAnalisis` | `fecha_analisis` | Timestamptz; `now()` | Instante en que se registra la predicción, no la fecha de compra. |
 | `resultado` | `resultado` | String; `Sin alerta` | **Nuevo.** El servicio siempre lo asigna explícitamente: `Sospechosa` si score ≥ umbral o se activó una regla crítica; si no, `Sin alerta`. El default de BD **no representa un análisis ejecutado**. Nunca guarda `Fraude confirmado`. |
-| `umbralAplicado` | `umbral_aplicado` | Float; `0.5` | **Nuevo.** Valor de umbral capturado para esa decisión. Permanece aunque el administrador cambie el umbral global. |
+| `umbralAplicado` | `umbral_aplicado` | Float?; `0.5` | Umbral capturado para decisiones del modelo. Null cuando decide una regla crítica sin IA. |
 | `reglasActivadas` | `reglas_activadas` | Json; `[]` | **Nuevo.** Snapshot de las reglas que se activaron: `id`, `nombre`, `tipo`, `parametros` y `severidad`. No son relaciones vivas a `Regla`; editar una regla no cambia esta explicación histórica. |
 
 Relación `transaccion: Transaccion`: movimiento analizado, con borrado restringido.
@@ -163,7 +165,7 @@ Relación `cliente: Cliente?`: perfil sintético asociado. Es la asociación uti
 | `nombre` | `nombre` | String | Nombre explicativo que configura A y que se copia al snapshot cuando la regla se activa. |
 | `tipo` | `tipo` | String | Evaluador tipado admitido por la API: `MONTO_MAYOR`, `RATIO_PROMEDIO_30D_MAYOR` o `PRIMERA_CATEGORIA`. No es un enum de PostgreSQL. |
 | `parametros` | `parametros` | Json | Configuración del evaluador. Para monto/ratio requiere `{"valor": número positivo}`; primera categoría usa `{}`. La API valida la forma. |
-| `severidad` | `severidad` | String | `informativa`, `alta` o `critica`, validado por API. Una crítica activada fuerza sospecha **solo después de una respuesta Python válida**. |
+| `severidad` | `severidad` | String | `informativa`, `alta` o `critica`, validado por API. Una crítica activada confirma Sospechosa y abre caso sin llamar a Python. Altas e informativas quedan como evidencia y no omiten IA. |
 | `activa` | `activa` | Boolean; `false` | Si el worker debe evaluar la regla. La administra A. No se crean reglas activas por defecto. |
 
 No hay relación directa con `Prediccion`: se conserva un snapshot JSON de las reglas activadas, no una consulta al catálogo actual.
@@ -268,7 +270,7 @@ Para app: `total = rechazadas + procesadas + cantidad de transacciones pendiente
 1. Nest crea la transacción con `estadoAnalisis=pendiente`, `solicitarAnalisis=true`, `intentoToken=null`, `errorAnalisis=null`.
 2. El worker toma el permiso del **cliente**: `leaseToken=<UUID>`, `leaseUntil=ahora+60s`. Solo un worker puede obtenerlo mientras siga vigente.
 3. Se verifica que no haya otra transacción pendiente anterior de ese cliente. Se copia el token a `Transaccion.intentoToken` para autorizar ese intento concreto.
-4. Se calculan variables de historial, se evalúan reglas activas y se hace POST a Python **sin mantener abierta una transacción de BD durante HTTP**.
+4. Se calculan variables de historial y se evalúan reglas activas. Si se cumple una crítica, se confirma Sospechosa sin IA; en otro caso se hace POST a Python **sin mantener abierta una transacción de BD durante HTTP**.
 5. Ante éxito válido, una sola transacción de BD comprueba tokens y vigencia, guarda la predicción, marca analizada, abre caso si es sospechosa y escribe auditoría. Libera el lease y limpia el token de intento.
 6. Ante fallo recuperable, si el intento todavía es el autorizado, se marca error con su código, deshabilita la solicitud, limpia el token y libera el lease. No se crea predicción ni caso.
 7. El usuario propietario puede pedir reanálisis de un error sin predicción. Se cambia a pendiente, se habilita la solicitud y se limpian error/token; el próximo intento obtiene otro UUID. No se crea otra transacción.

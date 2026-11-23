@@ -300,6 +300,39 @@ describe('AppController (e2e)', () => {
       .set('Authorization', `Bearer ${otherToken}`)
       .expect(404);
   });
+  it('detalle expone la decisión por reglas sin puntaje inventado ni payload interno', async () => {
+    const owner = [...users.values()][0];
+    db.transaccion.findFirst.mockResolvedValueOnce({
+      id: 'TX-REGLAS',
+      clienteId: owner.clienteId,
+      estadoAnalisis: 'analizada',
+      prediccion: {
+        transaccionId: 'TX-REGLAS',
+        origenDecision: 'reglas',
+        resultado: 'Sospechosa',
+        puntajeRiesgo: null,
+        versionModelo: null,
+        umbralAplicado: null,
+        peticionModelo: null,
+        reglasActivadas: [{ id: 'r', severidad: 'critica' }],
+      },
+      caso: { id: 'case', estado: 'Abierto' },
+    });
+    const response = await request(app.getHttpServer())
+      .get('/transacciones/TX-REGLAS')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(response.body.prediccion).toEqual({
+      transaccionId: 'TX-REGLAS',
+      origenDecision: 'reglas',
+      resultado: 'Sospechosa',
+      puntajeRiesgo: null,
+      versionModelo: null,
+      umbralAplicado: null,
+      reglasActivadas: [{ id: 'r', severidad: 'critica' }],
+    });
+    expect(response.body.caso.estado).toBe('Abierto');
+  });
   it('multipart real valida campo y estructura CSV antes de crear trabajo', async () => {
     await request(app.getHttpServer())
       .post('/transacciones/importaciones')
@@ -344,6 +377,11 @@ describe('AppController (e2e)', () => {
   it('Swagger publica rutas de integración y health no requiere Python', async () => {
     const r = await request(app.getHttpServer()).get('/docs-json').expect(200);
     expect(r.body.paths['/transacciones'].post).toBeDefined();
+    const prediction = r.body.components.schemas.Prediction.properties;
+    expect(prediction.origenDecision.enum).toEqual(['modelo', 'reglas']);
+    for (const field of ['puntajeRiesgo', 'versionModelo', 'umbralAplicado']) {
+      expect(prediction[field].nullable).toBe(true);
+    }
     expect(
       r.body.paths['/transacciones/importaciones'].post.requestBody.content[
         'multipart/form-data'

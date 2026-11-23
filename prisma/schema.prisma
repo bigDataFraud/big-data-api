@@ -107,12 +107,13 @@ model Transaccion {
 
 model Prediccion {
   transaccionId String   @id @map("transaccion_id")
-  puntajeRiesgo Float    @map("puntaje_riesgo")
-  versionModelo String   @map("version_modelo")
-  peticionModelo Json    @map("peticion_modelo")
+  puntajeRiesgo Float?    @map("puntaje_riesgo")
+  versionModelo String?   @map("version_modelo")
+  peticionModelo Json?    @map("peticion_modelo")
+  origenDecision String @default("modelo") @map("origen_decision")
   fechaAnalisis DateTime @default(now()) @map("fecha_analisis") @db.Timestamptz(3)
   resultado     String @default("Sin alerta")
-  umbralAplicado Float @default(0.5) @map("umbral_aplicado")
+  umbralAplicado Float? @default(0.5) @map("umbral_aplicado")
   reglasActivadas Json @default("[]") @map("reglas_activadas")
 
   transaccion Transaccion @relation(fields: [transaccionId], references: [id], onDelete: Restrict)

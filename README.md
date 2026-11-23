@@ -17,7 +17,11 @@ npm run prisma:generate
 npm run build
 ```
 
-`ML_PREDICT_URL=http://localhost:8000/predict` es una URL de desarrollo, no un servicio incluido. Configurar una versión activa con la API administrativa antes de analizar. Sin versión, el análisis termina en error recuperable `ML_NO_ACTIVE_VERSION`.
+`ML_PREDICT_URL=http://localhost:8000/predict` es una URL de desarrollo, no un servicio incluido. Configurar una versión activa con la API administrativa para análisis mediante IA. Sin versión y sin regla crítica activada, el análisis termina en error recuperable `ML_NO_ACTIVE_VERSION`. Una regla crítica activada decide Sospechosa y abre el caso sin llamar a Python ni consultar versión/umbral.
+
+### Migración de decisiones por reglas críticas
+
+La migración `20261122010000_critical_rule_decisions` **se aplicó a la instancia Supabase configurada**, por solicitud explícita, con `npm run db:migrate`. `prisma migrate status` confirmó que no quedan migraciones pendientes. En otros entornos debe aplicarse antes de ejecutar el código actualizado (primero en staging). Conserva predicciones existentes con `origenDecision=modelo`; permite decisiones `reglas` sin inventar puntaje, versión, petición ni umbral. El frontend debe admitir esos campos null. La relación API sigue llamándose `prediccion` por compatibilidad, pero ahora representa decisiones tanto por reglas como por IA.
 
 ### Base de datos y migraciones
 

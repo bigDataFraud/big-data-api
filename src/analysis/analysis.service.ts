@@ -71,10 +71,8 @@ export class AnalysisService {
     });
     if (!transaction) return false;
     try {
-      const [history, configuration, model, rules] = await Promise.all([
+      const [history, rules] = await Promise.all([
         this.history.features(transaction),
-        this.db.configuracion.findUnique({ where: { id: 1 } }),
-        this.db.versionModelo.findFirst({ where: { activa: true } }),
         this.db.regla.findMany({
           where: { activa: true },
           orderBy: { id: 'asc' },
@@ -85,26 +83,38 @@ export class AnalysisService {
         Number(transaction.monto),
         history,
       );
-      if (!model) throw new IntegrationError('ML_NO_ACTIVE_VERSION');
-      const payload = {
-        transaccion_id: id,
-        monto: Number(transaction.monto),
-        fecha_hora: colombia(transaction.fechaHora),
-        categoria: categoriaSchema.parse(transaction.categoria),
-        cliente_lat: transaction.cliente.lat,
-        cliente_long: transaction.cliente.long,
-        comercio_lat: transaction.comercio.lat,
-        comercio_long: transaction.comercio.long,
-        ...history,
-      };
-      // No database transaction is open during this network request.
-      const prediction = await this.ml.predict(payload, model.version);
-      const threshold = configuration?.umbral ?? 0.5;
-      const result = automaticResult(
-        prediction.puntaje_riesgo,
-        threshold,
-        activated,
-      );
+      const critical = activated.some((rule) => rule.severidad === 'critica');
+      // Rule decisions do not depend on model availability, version or threshold.
+      const payload = critical
+        ? null
+        : {
+            transaccion_id: id,
+            monto: Number(transaction.monto),
+            fecha_hora: colombia(transaction.fechaHora),
+            categoria: categoriaSchema.parse(transaction.categoria),
+            cliente_lat: transaction.cliente.lat,
+            cliente_long: transaction.cliente.long,
+            comercio_lat: transaction.comercio.lat,
+            comercio_long: transaction.comercio.long,
+            ...history,
+          };
+      let prediction: Awaited<ReturnType<InferenceClient['predict']>> | null =
+        null;
+      let threshold: number | null = null;
+      if (payload) {
+        const [configuration, model] = await Promise.all([
+          this.db.configuracion.findUnique({ where: { id: 1 } }),
+          this.db.versionModelo.findFirst({ where: { activa: true } }),
+        ]);
+        if (!model) throw new IntegrationError('ML_NO_ACTIVE_VERSION');
+        threshold = configuration?.umbral ?? 0.5;
+        // No database transaction is open during this network request.
+        prediction = await this.ml.predict(payload, model.version);
+      }
+      const origin = critical ? 'reglas' : 'modelo';
+      const result = prediction
+        ? automaticResult(prediction.puntaje_riesgo, threshold!, activated)
+        : 'Sospechosa';
       await this.db.$transaction(async (tx) => {
         const lease = await tx.cliente.updateMany({
           where: {
@@ -128,11 +138,14 @@ export class AnalysisService {
         await tx.prediccion.create({
           data: {
             transaccionId: id,
-            puntajeRiesgo: prediction.puntaje_riesgo,
-            versionModelo: prediction.version_modelo,
+            origenDecision: origin,
+            puntajeRiesgo: prediction?.puntaje_riesgo ?? null,
+            versionModelo: prediction?.version_modelo ?? null,
             resultado: result,
             umbralAplicado: threshold,
-            peticionModelo: payload as unknown as Prisma.InputJsonObject,
+            peticionModelo: payload
+              ? (payload as unknown as Prisma.InputJsonObject)
+              : Prisma.DbNull,
             reglasActivadas: activated as unknown as Prisma.InputJsonArray,
           },
         });
@@ -145,7 +158,8 @@ export class AnalysisService {
             elemento: id,
             detalles: {
               resultado: result,
-              version: prediction.version_modelo,
+              origenDecision: origin,
+              version: prediction?.version_modelo ?? null,
               umbral: threshold,
             },
           },

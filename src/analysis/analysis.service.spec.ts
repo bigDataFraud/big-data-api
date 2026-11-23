@@ -3,6 +3,7 @@ import type { HistoryService } from './history.service';
 import type { InferenceClient } from './inference.client';
 import { IntegrationError } from './inference.client';
 import type { PrismaService } from '../../shared/prisma/prisma.service';
+import { Prisma } from '../../generated/prisma/client';
 
 describe('Atomicidad y concurrencia del análisis', () => {
   function setup(fail = false) {
@@ -95,6 +96,7 @@ describe('Atomicidad y concurrencia del análisis', () => {
     expect(caso).toHaveBeenCalledTimes(1);
     expect(prediction.mock.calls[0][0].data).toMatchObject({
       resultado: 'Sospechosa',
+      origenDecision: 'modelo',
       umbralAplicado: 0.5,
       reglasActivadas: [],
     });
@@ -116,8 +118,12 @@ describe('Atomicidad y concurrencia del análisis', () => {
       'transaccion.analisis_error',
     );
   });
-  it('regla crítica fuerza sospechosa solo tras Python válido', async () => {
-    const { service, db, predict, prediction, caso } = setup();
+  it('regla crítica abre un único caso sin Python, versión activa ni umbral', async () => {
+    const { service, db, predict, prediction, caso, audit } = setup(true);
+    db.versionModelo.findFirst.mockResolvedValue(null);
+    db.configuracion.findUnique.mockRejectedValue(
+      new Error('No debe consultarse'),
+    );
     db.regla.findMany.mockResolvedValue([
       {
         id: 'r',
@@ -128,16 +134,100 @@ describe('Atomicidad y concurrencia del análisis', () => {
         activa: true,
       },
     ]);
-    predict.mockResolvedValue({
-      transaccion_id: 'TX-0000001',
-      puntaje_riesgo: 0,
-      version_modelo: '1',
-    });
+    await Promise.all([
+      service.analyze('TX-0000001'),
+      service.analyze('TX-0000001'),
+    ]);
     await service.analyze('TX-0000001');
-    expect(prediction.mock.calls[0][0].data.resultado).toBe('Sospechosa');
+    expect(predict).not.toHaveBeenCalled();
+    expect(db.versionModelo.findFirst).not.toHaveBeenCalled();
+    expect(db.configuracion.findUnique).not.toHaveBeenCalled();
+    expect(prediction).toHaveBeenCalledTimes(1);
+    expect(prediction.mock.calls[0][0].data).toMatchObject({
+      origenDecision: 'reglas',
+      resultado: 'Sospechosa',
+      puntajeRiesgo: null,
+      versionModelo: null,
+      umbralAplicado: null,
+      peticionModelo: Prisma.DbNull,
+    });
+    expect(db.transaccion.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          estadoAnalisis: 'analizada',
+          solicitarAnalisis: false,
+          errorAnalisis: null,
+        }),
+      }),
+    );
     expect(prediction.mock.calls[0][0].data.reglasActivadas[0].severidad).toBe(
       'critica',
     );
     expect(caso).toHaveBeenCalledTimes(1);
+    expect(audit.mock.calls[0][0].data.detalles.origenDecision).toBe('reglas');
+  });
+  it.each(['informativa', 'alta'])(
+    'regla %s sigue consultando Python y respetando el umbral',
+    async (severidad) => {
+      const { service, db, predict, prediction, caso } = setup();
+      db.regla.findMany.mockResolvedValue([
+        {
+          id: 'r',
+          nombre: 'Primera',
+          tipo: 'PRIMERA_CATEGORIA',
+          parametros: {},
+          severidad,
+          activa: true,
+        },
+      ]);
+      predict.mockResolvedValue({
+        transaccion_id: 'TX-0000001',
+        puntaje_riesgo: 0.1,
+        version_modelo: '1',
+      });
+      await service.analyze('TX-0000001');
+      expect(predict).toHaveBeenCalledTimes(1);
+      expect(prediction.mock.calls[0][0].data).toMatchObject({
+        origenDecision: 'modelo',
+        resultado: 'Sin alerta',
+        puntajeRiesgo: 0.1,
+      });
+      expect(caso).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    { activa: false, tipo: 'PRIMERA_CATEGORIA', parametros: {} },
+    { activa: true, tipo: 'MONTO_MAYOR', parametros: { valor: 100 } },
+  ])(
+    'no omite el modelo por una crítica inactiva o no cumplida: %j',
+    async (rule) => {
+      const { service, db, predict } = setup();
+      db.regla.findMany.mockResolvedValue([
+        {
+          id: 'r',
+          nombre: 'Crítica',
+          severidad: 'critica',
+          ...rule,
+        },
+      ]);
+      await service.analyze('TX-0000001');
+      expect(predict).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('sin crítica y sin versión activa conserva el error de integración', async () => {
+    const { service, db, predict, prediction, caso } = setup();
+    db.versionModelo.findFirst.mockResolvedValue(null);
+    await service.analyze('TX-0000001');
+    expect(predict).not.toHaveBeenCalled();
+    expect(prediction).not.toHaveBeenCalled();
+    expect(caso).not.toHaveBeenCalled();
+    expect(db.transaccion.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          estadoAnalisis: 'error',
+          errorAnalisis: 'ML_NO_ACTIVE_VERSION',
+        }),
+      }),
+    );
   });
 });

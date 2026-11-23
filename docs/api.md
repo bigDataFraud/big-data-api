@@ -312,7 +312,7 @@ async function importProgress(id: string) {
 
 ### GET /casos — O — 200
 
-Query efectiva `page,limit,buscar` (ID transacción), `desde,hasta` (fecha transacción). Solo casos **Abierto**, orden riesgo descendente, desempate por ID de caso.
+Query efectiva `page,limit,buscar` (ID transacción), `desde,hasta` (fecha transacción). Solo casos **Abierto**, primero decisiones por reglas críticas (puntaje null), luego riesgo descendente, desempate por ID de caso.
 Ejemplo `GET /casos?page=1&limit=20&desde=2026-11-21&hasta=2026-11-21`:
 `{"items":[],"total":0,"page":1,"limit":20}` si no hay casos abiertos para el período. Cuando existen, cada elemento tiene la forma del detalle siguiente, sin `transaccion.cliente`.
 
@@ -413,7 +413,7 @@ No se crean reglas activas por defecto ni se inventan límites de negocio. Catá
 - `MONTO_MAYOR`: monto actual **>** `parametros.valor`.
 - `RATIO_PROMEDIO_30D_MAYOR`: monto actual / promedio 30d **>** valor.
 - `PRIMERA_CATEGORIA`: activa si `primera_vez_categoria=true`, parámetros `{}`.
-- `severidad`: `informativa|alta|critica`; cualquier crítica activada fuerza Sospechosa **solo después** de respuesta Python válida.
+- `severidad`: `informativa|alta|critica`; cualquier crítica activada decide **Sospechosa y abre caso sin consultar Python**, incluso sin versión activa. Informativas y altas se conservan como evidencia, pero no omiten el modelo ni fuerzan el resultado.
 - `nombre`: string recortado 1–120. `valor` number finito >0 cuando se requiere. `activa` boolean opcional, false por defecto. Desactivar usando PUT con `activa:false`. PUT reemplaza todos los campos.
 
 | Método/ruta | Petición de ejemplo (sin query salvo indicación) | Éxito/ejemplo |
@@ -480,7 +480,30 @@ Respuesta HTTP 2xx con JSON:
 
 ID debe coincidir; puntaje **number finito** [0,1], no string/null; versión string recortado no vacío ≤100 y exactamente igual a la activa capturada para el intento. Campos extra de respuesta se ignoran. 3xx se rechaza. Errores HTTP, JSON/cuerpo inválido, timeout o discrepancia guardan `error`, no predicción/caso. Se conserva exactamente el objeto de petición (nombres/tipos/valores; JSONB no preserva espacios/orden textual), versión efectiva, score, umbral y snapshot de reglas de cada éxito.
 
-Reglas activas se evalúan **antes** de Python. Resultado = Sospechosa si `score >= umbral` o regla crítica; si Python falla no se decide. Se abre un solo caso por sospechosa; cualquier éxito impide nuevo análisis.
+Reglas activas se evalúan **antes** de Python. Si alguna crítica se cumple, el análisis termina con `Sospechosa` sin invocar IA, sin consultar versión activa ni umbral. Se guarda una decisión en la relación pública `prediccion` con `origenDecision:"reglas"`, `puntajeRiesgo:null`, `versionModelo:null`, `umbralAplicado:null` y snapshot de reglas activadas. No se inventan probabilidades ni versiones. Internamente `peticionModelo` es SQL NULL porque no hubo petición. Estado analizada, decisión, caso y auditoría se confirman atómicamente y conservan las protecciones de lease/token.
+
+Ejemplo de decisión sin IA en el detalle de transacción:
+
+```json
+{
+  "transaccionId": "TX-0000001",
+  "origenDecision": "reglas",
+  "puntajeRiesgo": null,
+  "versionModelo": null,
+  "resultado": "Sospechosa",
+  "umbralAplicado": null,
+  "fechaAnalisis": "2026-11-22T10:00:00.000-05:00",
+  "reglasActivadas": [{
+    "id": "6e099004-7a66-48b9-9f8f-044a5192b89d",
+    "nombre": "Monto elevado",
+    "tipo": "MONTO_MAYOR",
+    "parametros": {"valor": 1000000},
+    "severidad": "critica"
+  }]
+}
+```
+
+Si no hay crítica activada, se consulta Python como antes: `origenDecision:"modelo"`, puntaje/versión/umbral no nulos y resultado por `score >= umbral`. Si falla Python, queda error sin decisión ni caso. Se abre un solo caso por sospechosa; cualquier análisis exitoso, por reglas o IA, impide nuevo análisis. El frontend debe mostrar «Detectada por regla crítica» en vez de formatear null como 0% y no presentar una versión de IA inexistente. El filtro `resultado=Sospechosa` y las métricas incluyen ambos orígenes.
 
 ### Supuestos sin notebook: paridad de entrenamiento pendiente
 

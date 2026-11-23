@@ -64,10 +64,17 @@ export function enrichOpenApi(doc: OpenAPIObject) {
     }),
     Prediction: schema({
       transaccionId: str,
-      puntajeRiesgo: { type: 'number', minimum: 0, maximum: 1 },
-      versionModelo: str,
+      origenDecision: { ...str, enum: ['modelo', 'reglas'] },
+      puntajeRiesgo: {
+        type: 'number',
+        minimum: 0,
+        maximum: 1,
+        nullable: true,
+        description: 'Null cuando una regla crítica decide sin consultar IA.',
+      },
+      versionModelo: nullableString,
       resultado: { ...str, enum: ['Sospechosa', 'Sin alerta'] },
-      umbralAplicado: { type: 'number' },
+      umbralAplicado: { type: 'number', nullable: true },
       fechaAnalisis: date,
       reglasActivadas: {
         type: 'array',
